@@ -1,8 +1,6 @@
-repositories{
-    jcenter()
-    flatDir{
-        dirs 'libs'
-    }
+
+repositories {
+    mavenCentral()
 }
 
 dependencies {

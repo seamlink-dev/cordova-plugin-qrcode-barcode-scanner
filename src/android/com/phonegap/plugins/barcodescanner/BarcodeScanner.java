@@ -24,6 +24,7 @@ import org.apache.cordova.CallbackContext;
 import org.apache.cordova.PluginResult;
 import org.apache.cordova.PermissionHelper;
 
+
 import com.google.zxing.client.android.CaptureActivity;
 import com.google.zxing.client.android.encode.EncodeActivity;
 import com.google.zxing.client.android.Intents;
@@ -35,6 +36,45 @@ import com.google.zxing.client.android.Intents;
  */
 public class BarcodeScanner extends CordovaPlugin {
     public static final int REQUEST_CODE = 0x0ba7c;
+
+    /**
+     * Called when the activity will be paused. Release camera or other resources if needed.
+     */
+    @Override
+    public void onPause(boolean multitasking) {
+        super.onPause(multitasking);
+        // Pause or release resources if needed
+        Log.d(LOG_TAG, "BarcodeScanner plugin paused");
+    }
+
+    /**
+     * Called when the activity will be resumed. Reacquire resources if needed.
+     */
+    @Override
+    public void onResume(boolean multitasking) {
+        super.onResume(multitasking);
+        // Resume or reacquire resources if needed
+        Log.d(LOG_TAG, "BarcodeScanner plugin resumed");
+    }
+
+    /**
+     * Called when the activity is being destroyed. Clean up resources here.
+     */
+    @Override
+    public void onDestroy() {
+        super.onDestroy();
+        // Clean up resources if needed
+        Log.d(LOG_TAG, "BarcodeScanner plugin destroyed");
+    }
+
+    /**
+     * Called when the activity receives a new intent.
+     */
+    @Override
+    public void onNewIntent(Intent intent) {
+        // Handle new intents if needed
+        Log.d(LOG_TAG, "BarcodeScanner plugin received new intent");
+    }
 
     private static final String SCAN = "scan";
     private static final String ENCODE = "encode";
@@ -60,7 +100,7 @@ public class BarcodeScanner extends CordovaPlugin {
 
     private static final String LOG_TAG = "BarcodeScanner";
 
-    private String [] permissions = { Manifest.permission.CAMERA };
+    private String[] permissions = { Manifest.permission.CAMERA };
 
     private JSONArray requestArgs;
     private CallbackContext callbackContext;
@@ -92,34 +132,11 @@ public class BarcodeScanner extends CordovaPlugin {
         this.callbackContext = callbackContext;
         this.requestArgs = args;
 
-        if (action.equals(ENCODE)) {
-            JSONObject obj = args.optJSONObject(0);
-            if (obj != null) {
-                String type = obj.optString(TYPE);
-                String data = obj.optString(DATA);
-
-                // If the type is null then force the type to text
-                if (type == null) {
-                    type = TEXT_TYPE;
-                }
-
-                if (data == null) {
-                    callbackContext.error("User did not specify data to encode");
-                    return true;
-                }
-
-                encode(type, data);
+        if (action.equals(SCAN)) {
+            if (!hasPermisssion()) {
+                requestPermissions(0);
             } else {
-                callbackContext.error("User did not specify data to encode");
-                return true;
-            }
-        } else if (action.equals(SCAN)) {
-
-            //android permission auto add
-            if(!hasPermisssion()) {
-              requestPermissions(0);
-            } else {
-              scan(args);
+                scan(args);
             }
         } else {
             return false;
@@ -175,6 +192,7 @@ public class BarcodeScanner extends CordovaPlugin {
                             }
                         }
 
+                        
                         intentScan.putExtra(Intents.Scan.CAMERA_ID, obj.optBoolean(PREFER_FRONTCAMERA, false) ? 1 : 0);
                         intentScan.putExtra(Intents.Scan.SHOW_FLIP_CAMERA_BUTTON, obj.optBoolean(SHOW_FLIP_CAMERA_BUTTON, false));
                         intentScan.putExtra(Intents.Scan.SHOW_TORCH_BUTTON, obj.optBoolean(SHOW_TORCH_BUTTON, false));
@@ -247,74 +265,45 @@ public class BarcodeScanner extends CordovaPlugin {
     }
 
     /**
-     * Initiates a barcode encode.
-     *
-     * @param type Endoiding type.
-     * @param data The data to encode in the bar code.
+     * Check application's permissions (Cordova style)
      */
-    public void encode(String type, String data) {
-        Intent intentEncode = new Intent(this.cordova.getActivity().getBaseContext(), EncodeActivity.class);
-        intentEncode.setAction(Intents.Encode.ACTION);
-        intentEncode.putExtra(Intents.Encode.TYPE, type);
-        intentEncode.putExtra(Intents.Encode.DATA, data);
-        // avoid calling other phonegap apps
-        intentEncode.setPackage(this.cordova.getActivity().getApplicationContext().getPackageName());
-
-        this.cordova.getActivity().startActivity(intentEncode);
+    public boolean hasPermisssion() {
+        for (String p : permissions) {
+            if (!PermissionHelper.hasPermission(this, p)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
-     * check application's permissions
+     * Request permissions (Cordova style)
      */
-   public boolean hasPermisssion() {
-       for(String p : permissions)
-       {
-           if(!PermissionHelper.hasPermission(this, p))
-           {
-               return false;
-           }
-       }
-       return true;
-   }
+    public void requestPermissions(int requestCode) {
+        PermissionHelper.requestPermissions(this, requestCode, permissions);
+    }
 
     /**
-     * We override this so that we can access the permissions variable, which no longer exists in
-     * the parent class, since we can't initialize it reliably in the constructor!
-     *
-     * @param requestCode The code to get request action
+     * Handle permission result (Cordova style)
      */
-   public void requestPermissions(int requestCode)
-   {
-       PermissionHelper.requestPermissions(this, requestCode, permissions);
-   }
-
-   /**
-   * processes the result of permission request
-   *
-   * @param requestCode The code to get request action
-   * @param permissions The collection of permissions
-   * @param grantResults The result of grant
-   */
-  public void onRequestPermissionResult(int requestCode, String[] permissions,
-                                         int[] grantResults) throws JSONException
-   {
-       PluginResult result;
-       for (int r : grantResults) {
-           if (r == PackageManager.PERMISSION_DENIED) {
-               Log.d(LOG_TAG, "Permission Denied!");
-               result = new PluginResult(PluginResult.Status.ILLEGAL_ACCESS_EXCEPTION);
-               this.callbackContext.sendPluginResult(result);
-               return;
-           }
-       }
-
-       switch(requestCode)
-       {
-           case 0:
-               scan(this.requestArgs);
-               break;
-       }
-   }
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) throws JSONException {
+        PluginResult result;
+        for (int r : grantResults) {
+            if (r == PackageManager.PERMISSION_DENIED) {
+                Log.d(LOG_TAG, "Permission Denied!");
+                result = new PluginResult(PluginResult.Status.ILLEGAL_ACCESS_EXCEPTION);
+                if (callbackContext != null) {
+                    callbackContext.sendPluginResult(result);
+                }
+                return;
+            }
+        }
+        switch (requestCode) {
+            case 0:
+                scan(this.requestArgs);
+                break;
+        }
+    }
 
     /**
      * This plugin launches an external Activity when the camera is opened, so we
