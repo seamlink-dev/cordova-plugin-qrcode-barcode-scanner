@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <plugin xmlns="http://www.phonegap.com/ns/plugins/1.0"
     xmlns:android="http://schemas.android.com/apk/res/android"
-    id="@seamlink/cordova-plugin-qrcode-barcode-scanner" version="9.0.0">
+    id="@seamlink/cordova-plugin-qrcode-barcode-scanner" version="9.1.0">
     <name>BarcodeScanner</name>
     <description>You can use the BarcodeScanner plugin to scan different types of barcodes (using the device's camera) and get the metadata encoded in them for processing within your application.</description>
     <license>MIT</license>
@@ -44,6 +44,6 @@
             <uses-feature android:name="android.hardware.camera" android:required="true"/>
         </config-file>
         <framework src="src/android/barcodescanner.gradle" custom="true" type="gradleReference"/>
-        <lib-file src="src/android/barcodescanner-release-2.1.5.aar"/>
+        <lib-file src="src/android/barcodescanner-release-2.1.5.aar" custom="true" type="aar"/>
     </platform>
 </plugin>
