@@ -1,6 +1,6 @@
 {
     "name": "@seamlink/cordova-plugin-qrcode-barcode-scanner",
-    "version": "9.1.0",
+    "version": "9.2.0",
     "description": "You can use the BarcodeScanner plugin to scan different types of barcodes or QR codes (using the device's camera) and get the metadata encoded in them for processing within your application.",
     "cordova": {
         "id": "@seamlink/cordova-plugin-qrcode-barcode-scanner",
