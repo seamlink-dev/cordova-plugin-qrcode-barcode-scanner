@@ -22,7 +22,6 @@ import android.content.pm.PackageManager;
 import org.apache.cordova.CordovaPlugin;
 import org.apache.cordova.CallbackContext;
 import org.apache.cordova.PluginResult;
-import org.apache.cordova.PermissionHelper;
 
 
 import com.google.zxing.client.android.CaptureActivity;
@@ -269,7 +268,7 @@ public class BarcodeScanner extends CordovaPlugin {
      */
     public boolean hasPermisssion() {
         for (String p : permissions) {
-            if (!PermissionHelper.hasPermission(this, p)) {
+            if (!cordova.hasPermission(p)) {
                 return false;
             }
         }
@@ -280,7 +279,7 @@ public class BarcodeScanner extends CordovaPlugin {
      * Request permissions (Cordova style)
      */
     public void requestPermissions(int requestCode) {
-        PermissionHelper.requestPermissions(this, requestCode, permissions);
+        cordova.requestPermissions(this, requestCode, permissions);
     }
 
     /**
