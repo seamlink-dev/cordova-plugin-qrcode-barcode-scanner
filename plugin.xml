@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <plugin xmlns="http://www.phonegap.com/ns/plugins/1.0"
     xmlns:android="http://schemas.android.com/apk/res/android"
-    id="@seamlink/cordova-plugin-qrcode-barcode-scanner" version="9.2.0">
+    id="@seamlink/cordova-plugin-qrcode-barcode-scanner" version="10.0.0">
     <name>BarcodeScanner</name>
     <description>You can use the BarcodeScanner plugin to scan different types of barcodes (using the device's camera) and get the metadata encoded in them for processing within your application.</description>
     <license>MIT</license>
@@ -9,7 +9,7 @@
     <issue>https://github.com/seamlink-dev/cordova-plugin-qrcode-barcode-scanner/issues</issue>
     <engines>
         <engine name="cordova" version=">=12.0.0"/>
-        <engine name="cordova-android" version=">=12.0.0"/>
+        <engine name="cordova-android" version=">=13.0.0"/>
     </engines>
     <js-module src="www/barcodescanner.js" name="BarcodeScanner">
         <clobbers target="cordova.plugins.barcodeScanner"/>
@@ -28,22 +28,31 @@
         <framework src="AudioToolbox.framework" />
     </platform>
     <platform name="android">
+        <!-- Library versions can be overridden at install time with plugin variables
+             (see README). CameraX 1.4.x needs compileSdk 34; 1.5.x needs compileSdk 35 / cordova-android 14. -->
+        <preference name="ANDROIDX_CAMERA_VERSION" default="1.4.2"/>
+        <preference name="MLKIT_BARCODE_SCANNING_VERSION" default="17.3.0"/>
+
         <source-file src="src/android/com/phonegap/plugins/barcodescanner/BarcodeScanner.java" target-dir="src/com/phonegap/plugins/barcodescanner"/>
+        <source-file src="src/android/com/phonegap/plugins/barcodescanner/ScanActivity.java" target-dir="src/com/phonegap/plugins/barcodescanner"/>
         <config-file target="res/xml/config.xml" parent="/*">
             <feature name="BarcodeScanner">
                 <param name="android-package" value="com.phonegap.plugins.barcodescanner.BarcodeScanner"/>
             </feature>
         </config-file>
         <config-file target="AndroidManifest.xml" parent="/manifest/application">
-            <activity android:name="com.google.zxing.client.android.CaptureActivity" android:clearTaskOnLaunch="true" android:configChanges="orientation|keyboardHidden|screenSize" android:theme="@android:style/Theme.NoTitleBar.Fullscreen" android:windowSoftInputMode="stateAlwaysHidden" android:exported="false"/>
-            <activity android:name="com.google.zxing.client.android.encode.EncodeActivity" android:label="Share"/>
+            <activity android:name="com.phonegap.plugins.barcodescanner.ScanActivity" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" android:windowSoftInputMode="stateAlwaysHidden" android:exported="false"/>
         </config-file>
         <config-file target="AndroidManifest.xml" parent="/manifest">
             <uses-permission android:name="android.permission.CAMERA"/>
-            <uses-permission android:name="android.permission.FLASHLIGHT"/>
-            <uses-feature android:name="android.hardware.camera" android:required="true"/>
+            <!-- not required, so the app stays installable on devices with only a front camera -->
+            <uses-feature android:name="android.hardware.camera.any" android:required="false"/>
         </config-file>
-        <framework src="src/android/barcodescanner.gradle" custom="true" type="gradleReference"/>
-        <lib-file src="src/android/barcodescanner-release-2.1.5.aar" custom="true" type="aar"/>
+
+        <framework src="androidx.camera:camera-camera2:$ANDROIDX_CAMERA_VERSION"/>
+        <framework src="androidx.camera:camera-lifecycle:$ANDROIDX_CAMERA_VERSION"/>
+        <framework src="androidx.camera:camera-view:$ANDROIDX_CAMERA_VERSION"/>
+        <!-- bundled model: works offline and without Google Play Services (~2.4 MB per ABI) -->
+        <framework src="com.google.mlkit:barcode-scanning:$MLKIT_BARCODE_SCANNING_VERSION"/>
     </platform>
 </plugin>

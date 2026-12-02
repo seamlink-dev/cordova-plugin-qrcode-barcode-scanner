@@ -59,7 +59,11 @@
 @property (nonatomic, retain) NSString*                   formats;
 @property (nonatomic)         BOOL                        is1D;
 @property (nonatomic)         BOOL                        is2D;
-@property (nonatomic)         BOOL                        capturing;
+// atomic: written on the main thread, read on the metadata queue
+@property (atomic)            BOOL                        capturing;
+@property (nonatomic, strong) dispatch_queue_t            sessionQueue;
+@property (nonatomic, strong) dispatch_queue_t            metadataQueue;
+@property (nonatomic, strong) AVCaptureDevice*            captureDevice;
 @property (nonatomic)         BOOL                        isFrontCamera;
 @property (nonatomic)         BOOL                        isShowFlipCameraButton;
 @property (nonatomic)         BOOL                        isShowTorchButton;
@@ -75,6 +79,7 @@
 - (void)barcodeScanCancelled;
 - (void)openDialog;
 - (NSString*)setUpCaptureSession;
+- (void)applyCloseFocusZoom:(AVCaptureDevice*)device;
 - (void)captureOutput:(AVCaptureOutput*)captureOutput didOutputSampleBuffer:(CMSampleBufferRef)sampleBuffer fromConnection:(AVCaptureConnection*)connection;
 @end
 
@@ -314,6 +319,13 @@ parentViewController:(UIViewController*)parentViewController
     self.capturing = NO;
     self.results = [NSMutableArray new];
 
+    // Serial queues: one for session start/stop (blocking calls that must stay
+    // off the main thread), one for barcode detection callbacks.
+    self.sessionQueue = dispatch_queue_create("com.phonegap.plugins.barcodescanner.session",
+        dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
+    self.metadataQueue = dispatch_queue_create("com.phonegap.plugins.barcodescanner.metadata",
+        dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0));
+
     CFURLRef soundFileURLRef  = CFBundleCopyResourceURL(CFBundleGetMainBundle(), CFSTR("CDVBarcodeScanner.bundle/beep"), CFSTR ("caf"), NULL);
     AudioServicesCreateSystemSoundID(soundFileURLRef, &_soundFileObject);
 
@@ -328,6 +340,7 @@ parentViewController:(UIViewController*)parentViewController
     self.viewController = nil;
     self.captureSession = nil;
     self.previewLayer = nil;
+    self.captureDevice = nil;
     self.alternateXib = nil;
     self.results = nil;
 
@@ -352,8 +365,9 @@ parentViewController:(UIViewController*)parentViewController
     // here we set the orientation delegate to the MainViewController of the app (orientation controlled in the Project Settings)
     self.viewController.orientationDelegate = self.plugin.viewController;
 
-    // delayed [self openDialog];
-    [self performSelector:@selector(openDialog) withObject:nil afterDelay:1];
+    // Present immediately; the capture session starts in parallel on the
+    // session queue, so there is no need to wait before showing the UI.
+    [self openDialog];
 }
 
 //--------------------------------------------------------------------------
@@ -367,16 +381,25 @@ parentViewController:(UIViewController*)parentViewController
 //--------------------------------------------------------------------------
 - (void)barcodeScanDone:(void (^)(void))callbackBlock {
     self.capturing = NO;
-    [self.captureSession stopRunning];
+
+    // stopRunning is blocking; run it on the session queue (serialised with
+    // startRunning) instead of stalling the main thread.
+    AVCaptureSession* session = self.captureSession;
+    AVCaptureDevice* device = self.captureDevice;
+    dispatch_async(self.sessionQueue, ^{
+        [session stopRunning];
+
+        // restore device defaults so other camera users are not affected
+        if (device && [device lockForConfiguration:nil]) {
+            if ([device isAutoFocusRangeRestrictionSupported]) {
+                [device setAutoFocusRangeRestriction:AVCaptureAutoFocusRangeRestrictionNone];
+            }
+            device.videoZoomFactor = 1.0;
+            [device unlockForConfiguration];
+        }
+    });
+
     [self.parentViewController dismissViewControllerAnimated:self.isTransitionAnimated completion:callbackBlock];
-
-
-    AVCaptureDevice *device = [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeVideo];
-    [device lockForConfiguration:nil];
-    if([device isAutoFocusRangeRestrictionSupported]) {
-        [device setAutoFocusRangeRestriction:AVCaptureAutoFocusRangeRestrictionNone];
-    }
-    [device unlockForConfiguration];
 
     // viewcontroller holding onto a reference to us, release them so they
     // will release us
@@ -387,7 +410,11 @@ parentViewController:(UIViewController*)parentViewController
 - (BOOL)checkResult:(NSString *)result {
     [self.results addObject:result];
 
-    NSInteger treshold = 7;
+    // AVCaptureMetadataOutput already validates codes (checksums / error
+    // correction), so a long run of identical reads only adds latency. Two
+    // consecutive identical reads (~1 extra frame) is enough to filter out
+    // the occasional partial 1D misread.
+    NSInteger treshold = 2;
 
     if (self.results.count > treshold) {
         [self.results removeObjectAtIndex:0];
@@ -416,7 +443,10 @@ parentViewController:(UIViewController*)parentViewController
 
 //--------------------------------------------------------------------------
 - (void)barcodeScanSucceeded:(NSString*)text format:(NSString*)format {
-    dispatch_sync(dispatch_get_main_queue(), ^{
+    // Stop accepting further results right away so later frames already
+    // queued on the metadata queue cannot fire a second success callback.
+    self.capturing = NO;
+    dispatch_async(dispatch_get_main_queue(), ^{
         if (self.isSuccessBeepEnabled) {
             AudioServicesPlaySystemSound(_soundFileObject);
         }
@@ -462,14 +492,15 @@ parentViewController:(UIViewController*)parentViewController
 }
 
 - (void)toggleTorch {
-  AVCaptureDevice *device = [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeVideo];
-  [device lockForConfiguration:nil];
-  if (device.flashActive) {
+  // Use the device actually feeding the session and check the *torch* state
+  // (flashActive only reflects still-photo flash and is deprecated).
+  AVCaptureDevice *device = self.captureDevice;
+  if (!device || !device.hasTorch) return;
+  if (![device lockForConfiguration:nil]) return;
+  if (device.torchActive) {
     [device setTorchMode:AVCaptureTorchModeOff];
-    [device setFlashMode:AVCaptureFlashModeOff];
-  } else {
+  } else if ([device isTorchModeSupported:AVCaptureTorchModeOn]) {
     [device setTorchModeOnWithLevel:AVCaptureMaxAvailableTorchLevel error:nil];
-    [device setFlashMode:AVCaptureFlashModeOn];
   }
   [device unlockForConfiguration];
 }
@@ -481,32 +512,27 @@ parentViewController:(UIViewController*)parentViewController
     AVCaptureSession* captureSession = [[AVCaptureSession alloc] init];
     self.captureSession = captureSession;
 
-       AVCaptureDevice* __block device = nil;
+    AVCaptureDevice* device = nil;
     if (self.isFrontCamera) {
-
-        NSArray* devices = [AVCaptureDevice devicesWithMediaType:AVMediaTypeVideo];
-        [devices enumerateObjectsUsingBlock:^(AVCaptureDevice *obj, NSUInteger idx, BOOL *stop) {
-            if (obj.position == AVCaptureDevicePositionFront) {
-                device = obj;
-            }
-        }];
+        device = [AVCaptureDevice defaultDeviceWithDeviceType:AVCaptureDeviceTypeBuiltInWideAngleCamera
+                                                    mediaType:AVMediaTypeVideo
+                                                     position:AVCaptureDevicePositionFront];
     } else {
         device = [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeVideo];
-        if (!device) return @"unable to obtain video capture device";
-
     }
+    if (!device) return @"unable to obtain video capture device";
+    self.captureDevice = device;
 
     // set focus params if available to improve focusing
-    [device lockForConfiguration:&error];
-    if (error == nil) {
+    if ([device lockForConfiguration:&error]) {
         if([device isFocusModeSupported:AVCaptureFocusModeContinuousAutoFocus]) {
             [device setFocusMode:AVCaptureFocusModeContinuousAutoFocus];
         }
         if([device isAutoFocusRangeRestrictionSupported]) {
             [device setAutoFocusRangeRestriction:AVCaptureAutoFocusRangeRestrictionNear];
         }
+        [device unlockForConfiguration];
     }
-    [device unlockForConfiguration];
 
     AVCaptureDeviceInput* input = [AVCaptureDeviceInput deviceInputWithDevice:device error:&error];
     if (!input) return @"unable to obtain video capture device input";
@@ -514,7 +540,9 @@ parentViewController:(UIViewController*)parentViewController
     AVCaptureMetadataOutput* output = [[AVCaptureMetadataOutput alloc] init];
     if (!output) return @"unable to obtain video capture output";
 
-    [output setMetadataObjectsDelegate:self queue:dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0)];
+    // dedicated high-priority serial queue (was a low-priority concurrent queue,
+    // which delayed detection and allowed racing callbacks)
+    [output setMetadataObjectsDelegate:self queue:self.metadataQueue];
 
     if ([captureSession canSetSessionPreset:AVCaptureSessionPresetHigh]) {
       captureSession.sessionPreset = AVCaptureSessionPresetHigh;
@@ -544,10 +572,42 @@ parentViewController:(UIViewController*)parentViewController
     self.previewLayer = [AVCaptureVideoPreviewLayer layerWithSession:captureSession];
     self.previewLayer.videoGravity = AVLayerVideoGravityResizeAspectFill;
 
-    // run on next event loop pass [captureSession startRunning]
-    [captureSession performSelector:@selector(startRunning) withObject:nil afterDelay:0];
+    // zoom must be applied after the session preset fixed the active format
+    [self applyCloseFocusZoom:device];
+
+    // startRunning blocks for a few hundred ms; keep it off the main thread
+    dispatch_async(self.sessionQueue, ^{
+        [captureSession startRunning];
+    });
 
     return nil;
+}
+
+//--------------------------------------------------------------------------
+// Newer iPhones (e.g. 13 Pro and later) have a main camera with a large
+// minimum focus distance (~20cm), so small barcodes held close are blurry and
+// are read slowly or not at all. Apply a modest zoom so the user naturally
+// holds the code at a distance the camera can focus at.
+//--------------------------------------------------------------------------
+#define TARGET_SCAN_DISTANCE_MM 100.0f
+#define MAX_AUTO_ZOOM             2.0f
+
+- (void)applyCloseFocusZoom:(AVCaptureDevice*)device {
+    if (device.position == AVCaptureDevicePositionFront) return;
+
+    if (@available(iOS 15.0, *)) {
+        NSInteger minFocusDistance = device.minimumFocusDistance; // millimetres, -1 if unknown
+        if (minFocusDistance <= 0) return;
+
+        CGFloat zoom = (CGFloat)minFocusDistance / TARGET_SCAN_DISTANCE_MM;
+        zoom = MIN(zoom, MIN(MAX_AUTO_ZOOM, device.activeFormat.videoMaxZoomFactor));
+        if (zoom <= 1.0) return;
+
+        if ([device lockForConfiguration:nil]) {
+            device.videoZoomFactor = zoom;
+            [device unlockForConfiguration];
+        }
+    }
 }
 
 //--------------------------------------------------------------------------
@@ -579,11 +639,16 @@ parentViewController:(UIViewController*)parentViewController
 
     try {
         // This will bring in multiple entities if there are multiple 2D codes in frame.
+        // (No need to transform to preview-layer coordinates: only the decoded
+        // value is used, and touching the layer off the main thread is unsafe.)
         for (AVMetadataObject *metaData in metadataObjects) {
-            AVMetadataMachineReadableCodeObject* code = (AVMetadataMachineReadableCodeObject*)[self.previewLayer transformedMetadataObjectForMetadataObject:(AVMetadataMachineReadableCodeObject*)metaData];
+            if (![metaData isKindOfClass:[AVMetadataMachineReadableCodeObject class]]) continue;
+            AVMetadataMachineReadableCodeObject* code = (AVMetadataMachineReadableCodeObject*)metaData;
+            if (code.stringValue == nil) continue;
 
             if ([self checkResult:code.stringValue]) {
                 [self barcodeScanSucceeded:code.stringValue format:[self formatStringFromMetadata:code]];
+                break;
             }
         }
     }

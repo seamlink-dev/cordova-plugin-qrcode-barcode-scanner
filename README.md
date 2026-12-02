@@ -7,20 +7,21 @@ Install via repo url directly ( unstable )
 
     cordova plugin add @seamlink/cordova-plugin-qrcode-barcode-scanner
 
-Optional variables:
-This plugin requires the Android support library v4. The minimum version is `24.1.0`. Default value is `27.+`.  Check out the latest version [here](https://developer.android.com/topic/libraries/support-library/revisions.html).
-```
-cordova plugin add @seamlink/cordova-plugin-qrcode-barcode-scanner --variable ANDROID_SUPPORT_V4_VERSION="27.1.1"
-```
 ### Supported Platforms
 
-- Android
-- iOS
+- Android (cordova-android 13+): scanning uses [CameraX](https://developer.android.com/media/camera/camerax) and [Google ML Kit barcode scanning](https://developers.google.com/ml-kit/vision/barcode-scanning) (bundled model, works offline and without Google Play Services)
+- iOS: scanning uses AVFoundation
 
-Note: the Android source for this project includes an Android Library Project.
-plugman currently doesn't support Library Project refs, so its been
-prebuilt as a jar library. Any updates to the Library Project should be
-committed with an updated jar.
+### Optional Android variables
+
+| Variable | Default | Notes |
+|---|---|---|
+| `ANDROIDX_CAMERA_VERSION` | `1.4.2` | CameraX 1.4.x needs compileSdk 34 (cordova-android 13). CameraX 1.5.x needs compileSdk 35 (cordova-android 14). |
+| `MLKIT_BARCODE_SCANNING_VERSION` | `17.3.0` | `com.google.mlkit:barcode-scanning` |
+
+```
+cordova plugin add @seamlink/cordova-plugin-qrcode-barcode-scanner --variable ANDROIDX_CAMERA_VERSION="1.5.3"
+```
 
 ## Using the plugin ##
 The plugin creates the object `cordova.plugins.barcodeScanner` with the method `scan(success, fail)`.
@@ -40,9 +41,9 @@ The following barcode types are currently supported:
 | CODE_128      |    ✔    |  ✔  |
 | CODABAR       |    ✔    |  ✖  |
 | ITF           |    ✔    |  ✔  |
-| RSS14         |    ✔    |  ✖  |
+| RSS14         |    ✖    |  ✖  |
 | PDF_417       |    ✔    |  ✔  |
-| RSS_EXPANDED  |    ✔    |  ✖  |
+| RSS_EXPANDED  |    ✖    |  ✖  |
 | MSI           |    ✖    |  ✖  |
 | AZTEC         |    ✔    |  ✔  |
 
@@ -65,10 +66,8 @@ A full example could be:
           showFlipCameraButton : true, // iOS and Android
           showTorchButton : true, // iOS and Android
           torchOn: true, // Android, launch with the torch switched on (if available)
-          saveHistory: true, // Android, save scan history (default false)
           prompt : "Place a barcode inside the scan area", // Android
-          resultDisplayDuration: 500, // Android, display scanned text for X ms. 0 suppresses it entirely, default 1500
-          formats : "QR_CODE,PDF_417", // default: all but PDF_417 and RSS_EXPANDED
+          formats : "QR_CODE,PDF_417", // default: all supported formats. Limiting formats makes scanning faster.
           orientation : "landscape", // Android only (portrait|landscape), default unset so it rotates with the device
           disableAnimations : true, // iOS
           disableSuccessBeep: false // iOS and Android
@@ -78,7 +77,7 @@ A full example could be:
 
 ## Encoding a Barcode ##
 
-The plugin creates the object `cordova.plugins.barcodeScanner` with the method `encode(type, data, success, fail)`.
+The plugin creates the object `cordova.plugins.barcodeScanner` with the method `encode(type, data, success, fail)`. Encoding is only available on iOS.
 
 Supported encoding types:
 
@@ -97,6 +96,13 @@ A full example could be:
           }
         );
 ```
+
+## Android quirks ##
+
+- The Android scanner now uses CameraX and ML Kit instead of the ZXing library, and requires cordova-android 13 or later.
+- The options `saveHistory` and `resultDisplayDuration` were ZXing-only and are now ignored. The scanner returns as soon as a code is read.
+- The formats `RSS_14`, `RSS_EXPANDED`, `MAXICODE`, `MSI`, `PLESSEY` and `UPC_EAN_EXTENSION` are not supported by ML Kit. If you request them they are ignored, and a warning is logged.
+- You can tap the camera preview to focus.
 
 ## iOS quirks ##
 
