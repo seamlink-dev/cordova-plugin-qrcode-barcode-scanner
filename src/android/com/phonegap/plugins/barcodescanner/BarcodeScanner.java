@@ -64,7 +64,6 @@ public class BarcodeScanner extends CordovaPlugin {
     @Override
     public boolean execute(String action, JSONArray args, CallbackContext callbackContext) {
         if (!SCAN.equals(action)) {
-            // note: "encode" is not supported on Android
             return false;
         }
 

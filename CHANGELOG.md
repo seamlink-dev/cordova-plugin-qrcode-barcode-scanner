@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+## [11.0.0] - 2026-12-04
+
+### Removed
+
+- **iOS (breaking):** removed `encode()` and the `Encode` constants. Encoding was only available on iOS. Use a dedicated QR code generator library instead.
+- Removed the unused npm dependencies `nopt` and `shelljs`, and the dev dependency `pluginpub`.
+
+### Changed
+
+- Tests now run on current Jasmine instead of the unmaintained `jasmine-node`.
+
 ## [10.0.0] - 2026-12-02
 
 ### Changed

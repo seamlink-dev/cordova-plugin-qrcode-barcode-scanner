@@ -7,8 +7,7 @@
 var cordova = require('./helper/cordova'),
     BarcodeScanner = require('../www/barcodescanner'),
     execSpy,
-    execWin,
-    options;
+    execWin;
 
 /*!
  * Specification.
@@ -17,7 +16,7 @@ var cordova = require('./helper/cordova'),
 describe('phonegap-plugin-barcodescanner', function () {
     beforeEach(function () {
         execWin = jasmine.createSpy();
-        execSpy = spyOn(cordova.required, 'cordova/exec').andCallFake(execWin);
+        execSpy = spyOn(cordova.required, 'cordova/exec').and.callFake(execWin);
     });
 
     describe('BarcodeScanner', function () {
@@ -31,16 +30,9 @@ describe('phonegap-plugin-barcodescanner', function () {
           expect(typeof BarcodeScanner.scan == 'function').toBe(true);
       });
 
-      it("should contain an encode function", function() {
-          expect(BarcodeScanner.encode).toBeDefined();
-          expect(typeof BarcodeScanner.encode == 'function').toBe(true);
-      });
-
-      it("should contain three DestinationType constants", function() {
-          expect(BarcodeScanner.Encode.TEXT_TYPE).toBe("TEXT_TYPE");
-          expect(BarcodeScanner.Encode.EMAIL_TYPE).toBe("EMAIL_TYPE");
-          expect(BarcodeScanner.Encode.PHONE_TYPE).toBe("PHONE_TYPE");
-          expect(BarcodeScanner.Encode.SMS_TYPE).toBe("SMS_TYPE");
+      it("should not contain an encode function", function() {
+          expect(BarcodeScanner.encode).toBeUndefined();
+          expect(BarcodeScanner.Encode).toBeUndefined();
       });
     });
 
@@ -54,20 +46,6 @@ describe('phonegap-plugin-barcodescanner', function () {
                         jasmine.any(Function),
                         'BarcodeScanner',
                         'scan',
-                        jasmine.any(Object)
-                    );
-                    done();
-                }, 100);
-            });
-
-            it('should call cordova.exec on next process tick', function (done) {
-                BarcodeScanner.encode("", "",function() {}, function() {}, {});
-                setTimeout(function () {
-                    expect(execSpy).toHaveBeenCalledWith(
-                        jasmine.any(Function),
-                        jasmine.any(Function),
-                        'BarcodeScanner',
-                        'encode',
                         jasmine.any(Object)
                     );
                     done();

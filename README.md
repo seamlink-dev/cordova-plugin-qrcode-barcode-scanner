@@ -75,28 +75,6 @@ A full example could be:
    );
 ```
 
-## Encoding a Barcode ##
-
-The plugin creates the object `cordova.plugins.barcodeScanner` with the method `encode(type, data, success, fail)`. Encoding is only available on iOS.
-
-Supported encoding types:
-
-* TEXT_TYPE
-* EMAIL_TYPE
-* PHONE_TYPE
-* SMS_TYPE
-
-```
-A full example could be:
-
-   cordova.plugins.barcodeScanner.encode(cordova.plugins.barcodeScanner.Encode.TEXT_TYPE, "http://www.nytimes.com", function(success) {
-            alert("encode success: " + success);
-          }, function(fail) {
-            alert("encoding failed: " + fail);
-          }
-        );
-```
-
 ## Android quirks ##
 
 - The Android scanner now uses CameraX and ML Kit instead of the ZXing library, and requires cordova-android 13 or later.
